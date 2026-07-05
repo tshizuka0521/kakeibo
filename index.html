@@ -254,6 +254,7 @@ select:focus,input[type=text]:focus{outline:none;border-color:var(--accent)}
           <button class="sub-tab active" onclick="switchYearTab('both',this)">ふたり</button>
           <button class="sub-tab" onclick="switchYearTab('satoshi',this)">さとし個人</button>
           <button class="sub-tab" onclick="switchYearTab('shizuka',this)">しずか個人</button>
+          <button class="sub-tab" onclick="switchYearTab('total',this)">森家合計</button>
         </div>
         <div class="year-wrap">
           <table class="year-table">
@@ -603,62 +604,87 @@ function renderAgg(){
 }
 
 // ---- 精算 ----
-function getPattern(payment,target){
-  var isCard=(payment==='Amex'||payment==='三菱地所');
-  var isSW=(payment==='さとしWallet'),isZW=(payment==='しずかWallet');
-  if(target==='ふたり'){if(isCard) return 1;if(isSW||isZW) return 2;}
-  else if(target==='さとし'){if(isCard) return 3;if(isSW) return 4;if(isZW) return 5;}
-  else if(target==='しずか'){if(isCard) return 3;if(isZW) return 4;if(isSW) return 5;}
-  return 1;
-}
+// ① 三菱地所はさとしWalletと同扱い（さとし口座引き落とし、楽天不要）
+// パターンマッピング：
+//   支払方法\対象者      ふたり  さとし  しずか
+//   Amex                  P1      P3      P3
+//   三菱地所/さとしW      P2S     P4      P5S
+//   しずかW               P2Z     P5Z     P4
+// P1: 按分→各自楽天
+// P2S: 按分→しずかがさとしに返す（さとし立替）
+// P2Z: 按分→さとしがしずかに返す（しずか立替）
+// P3: 全額本人楽天
+// P4: 精算不要
+// P5S: 全額しずかがさとしに返す
+// P5Z: 全額さとしがしずかに返す
 function renderSettlement(){
   var ratio=currentRatio(),ratioS=ratio/100,ratioZ=(100-ratio)/100;
   var rakutenS=0,rakutenZ=0,advStoZ=0,advZtoS=0;
-  // 立替代（Amex支払者が全額楽天送金）
-  var advanceS=0,advanceZ=0;
+
   function calc(payment,target,amount){
     if(!amount) return;
-    var pat=getPattern(payment,target);
-    if(pat===1){rakutenS+=amount*ratioS;rakutenZ+=amount*ratioZ;}
-    else if(pat===2){if(payment==='さとしWallet') advZtoS+=amount*ratioZ;else advStoZ+=amount*ratioS;}
-    else if(pat===3){if(target==='さとし') rakutenS+=amount;else if(target==='しずか') rakutenZ+=amount;}
-    else if(pat===4){}
-    else if(pat===5){if(payment==='さとしWallet'&&target==='しずか') advZtoS+=amount;else if(payment==='しずかWallet'&&target==='さとし') advStoZ+=amount;}
+    var isAmex=(payment==='Amex');
+    var isSatoshiSide=(payment==='三菱地所'||payment==='さとしWallet');
+    var isShizukaW=(payment==='しずかWallet');
+    if(isAmex){
+      if(target==='ふたり'){rakutenS+=amount*ratioS;rakutenZ+=amount*ratioZ;}// P1
+      else if(target==='さとし') rakutenS+=amount;// P3
+      else if(target==='しずか') rakutenZ+=amount;// P3
+    } else if(isSatoshiSide){
+      if(target==='ふたり') advZtoS+=amount*ratioZ;// P2S: しずか分をさとしが立替→しずかがさとしに返す
+      else if(target==='さとし'){}// P4: 精算不要
+      else if(target==='しずか') advZtoS+=amount;// P5S: しずかがさとしに返す
+    } else if(isShizukaW){
+      if(target==='ふたり') advStoZ+=amount*ratioS;// P2Z: さとし分をしずかが立替→さとしがしずかに返す
+      else if(target==='さとし') advStoZ+=amount;// P5Z: さとしがしずかに返す
+      else if(target==='しずか'){}// P4: 精算不要
+    }
   }
+
+  // ② 立替代（第三者立替）：支払方法別ロジック
+  function calcAdvance(payment,target,adv){
+    if(!adv) return;
+    var isSatoshiSide=(payment==='三菱地所'||payment==='さとしWallet');
+    var isShizukaW=(payment==='しずかWallet');
+    if(payment==='Amex'){
+      // Amex: 全額楽天へ送金（支払者=対象者で判定）
+      if(target==='さとし'||target==='ふたり') rakutenS+=adv;
+      else rakutenZ+=adv;
+    } else if(isSatoshiSide){
+      // 三菱地所/さとしW: さとし側が払った
+      if(target==='しずか') advZtoS+=adv;// しずかがさとしに返す
+      else if(target==='ふたり') advZtoS+=adv*ratioZ;// しずか分をさとしに返す
+      // さとし or ふたりのさとし分: 精算不要
+    } else if(isShizukaW){
+      // しずかW: しずか側が払った
+      if(target==='さとし') advStoZ+=adv;// さとしがしずかに返す
+      else if(target==='ふたり') advStoZ+=adv*ratioS;// さとし分をしずかに返す
+      // しずか or ふたりのしずか分: 精算不要
+    }
+  }
+
   entries.forEach(function(e){
     calc(e.payment,e.target,parseAmount(e.amount));
-    // 立替代：支払方法がAmexの場合、支払者（target）に応じて楽天送金に追加
-    var adv=parseAmount(e.advance);
-    if(adv&&e.payment==='Amex'){
-      // 対象者列を使って支払者を判定
-      if(e.target==='さとし'||e.target==='ふたり') advanceS+=adv;
-      else advanceZ+=adv;
-    }
+    calcAdvance(e.payment,e.target,parseAmount(e.advance));
   });
   fixedEntries.forEach(function(e){calc(e.payment,e.target,parseAmount(e.amount));});
 
   rakutenS=Math.round(rakutenS);rakutenZ=Math.round(rakutenZ);
   advStoZ=Math.round(advStoZ);advZtoS=Math.round(advZtoS);
-  advanceS=Math.round(advanceS);advanceZ=Math.round(advanceZ);
-  // 立替代を楽天送金に加算
-  var rawStoR=rakutenS+advanceS;
-  var rawZtoR=rakutenZ+advanceZ;
   var netAdv=advZtoS-advStoZ;
-  var fStoR=rawStoR,fZtoR=rawZtoR,fZtoS=0,fStoZ=0;
-  if(netAdv>0){var cv=Math.min(netAdv,rawStoR);fStoR=Math.round(rawStoR-cv);fZtoR=Math.round(rawZtoR+cv);fZtoS=Math.round(netAdv-cv);}
-  else if(netAdv<0){var an=Math.abs(netAdv),cv2=Math.min(an,rawZtoR);fZtoR=Math.round(rawZtoR-cv2);fStoR=Math.round(rawStoR+cv2);fStoZ=Math.round(an-cv2);}
+  var fStoR=rakutenS,fZtoR=rakutenZ,fZtoS=0,fStoZ=0;
+  if(netAdv>0){var cv=Math.min(netAdv,rakutenS);fStoR=Math.round(rakutenS-cv);fZtoR=Math.round(rakutenZ+cv);fZtoS=Math.round(netAdv-cv);}
+  else if(netAdv<0){var an=Math.abs(netAdv),cv2=Math.min(an,rakutenZ);fZtoR=Math.round(rakutenZ-cv2);fStoR=Math.round(rakutenS+cv2);fStoZ=Math.round(an-cv2);}
 
   // 相殺前の内訳表示
   var pre=$('settle-pre');
   var rows2=[
     ['負担割合','さとし'+ratio+'% / しずか'+(100-ratio)+'%'],
-    ['家族カード按分（さとし→楽天）',fmt(rakutenS)],
-    ['家族カード按分（しずか→楽天）',fmt(rakutenZ)],
+    ['楽天送金（相殺前）さとし',fmt(rakutenS)],
+    ['楽天送金（相殺前）しずか',fmt(rakutenZ)],
   ];
-  if(advanceS>0) rows2.push(['立替代追加（さとし→楽天）',fmt(advanceS)]);
-  if(advanceZ>0) rows2.push(['立替代追加（しずか→楽天）',fmt(advanceZ)]);
-  if(advZtoS>0) rows2.push(['さとし立替額（しずかが返すべき額）',fmt(advZtoS)]);
-  if(advStoZ>0) rows2.push(['しずか立替額（さとしが返すべき額）',fmt(advStoZ)]);
+  if(advZtoS>0) rows2.push(['夫婦間・立替 しずか→さとし（相殺前）',fmt(advZtoS)]);
+  if(advStoZ>0) rows2.push(['夫婦間・立替 さとし→しずか（相殺前）',fmt(advStoZ)]);
   pre.innerHTML=rows2.map(function(r){return '<div class="settle-pre-row"><span class="settle-pre-label">'+r[0]+'</span><span>'+r[1]+'</span></div>';}).join('');
 
   var rrows=$('rakuten-rows');rrows.innerHTML='';
@@ -672,7 +698,7 @@ function renderSettlement(){
 }
 
 // ---- 年間集計 ----
-var YEAR_COLS=['both','satoshi','shizuka'];
+// currentYearTab: 'both'|'satoshi'|'shizuka'|'total'
 function switchYearTab(tab,el){
   currentYearTab=tab;
   document.querySelectorAll('.sub-tab').forEach(function(t){t.classList.remove('active');});
@@ -727,9 +753,16 @@ async function loadYearData(){
   renderYearTable(cache);
 }
 
+// 指定データオブジェクトから表示用の12か月配列を返す（total時は3列合算）
+function getVals(d, col){
+  if(col==='total'){
+    return Array.from({length:12},function(_,i){return d.both[i]+d.satoshi[i]+d.shizuka[i];});
+  }
+  return d[col];
+}
+
 function renderYearTable(cache){
-  var col=currentYearTab; // 'both'|'satoshi'|'shizuka'
-  var colLabel={'both':'ふたり','satoshi':'さとし個人','shizuka':'しずか個人'}[col];
+  var col=currentYearTab; // 'both'|'satoshi'|'shizuka'|'total'
   $('year-thead').innerHTML='<tr><th>カテゴリ1</th><th>カテゴリ2</th>'+
     Array.from({length:12},function(_,i){return '<th>'+(i+1)+'月</th>';}).join('')+'<th>合計</th></tr>';
 
@@ -750,7 +783,8 @@ function renderYearTable(cache){
     var gVals=Array(12).fill(0);
     group.forEach(function(item){
       var d=cache.fixedTotals[item.key];if(!d) return;
-      d[col].forEach(function(v,i){gVals[i]+=v;});
+      var vals=getVals(d,col);
+      vals.forEach(function(v,i){gVals[i]+=v;});
     });
     var gTotal=gVals.reduce(function(a,b){return a+b;},0);
     gVals.forEach(function(v,i){totRow[i]+=v;});
@@ -762,7 +796,7 @@ function renderYearTable(cache){
     tbody.appendChild(htr);
     group.forEach(function(item){
       var d=cache.fixedTotals[item.key];if(!d) return;
-      var vals=d[col];var total=vals.reduce(function(a,b){return a+b;},0);if(!total) return;
+      var vals=getVals(d,col);var total=vals.reduce(function(a,b){return a+b;},0);if(!total) return;
       var tr=document.createElement('tr');tr.style.display=collapsed?'none':'';
       tr.innerHTML='<td></td><td>'+escHtml(item.cat2)+'</td>'+vals.map(function(v){return '<td>'+(v?fmt(v):'-')+'</td>';}).join('')+'<td>'+fmt(total)+'</td>';
       tbody.appendChild(tr);
@@ -772,16 +806,15 @@ function renderYearTable(cache){
   // 変動費
   varCategories.forEach(function(cat){
     var d=cache.varTotals[cat];if(!d) return;
-    var vals=d[col];var total=vals.reduce(function(a,b){return a+b;},0);if(!total) return;
+    var vals=getVals(d,col);var total=vals.reduce(function(a,b){return a+b;},0);if(!total) return;
     vals.forEach(function(v,i){totRow[i]+=v;});
     var tr=document.createElement('tr');
     tr.innerHTML='<td>変動費</td><td>'+escHtml(cat)+'</td>'+vals.map(function(v){return '<td>'+(v?fmt(v):'-')+'</td>';}).join('')+'<td>'+fmt(total)+'</td>';
     tbody.appendChild(tr);
-    // 旅行費内訳
     if(cat===TRAVEL_CAT){
       Object.keys(cache.travelSubTotals).forEach(function(sub){
         var sd=cache.travelSubTotals[sub];
-        var svals=sd[col];var stotal=svals.reduce(function(a,b){return a+b;},0);if(!stotal) return;
+        var svals=getVals(sd,col);var stotal=svals.reduce(function(a,b){return a+b;},0);if(!stotal) return;
         var str=document.createElement('tr');str.className='year-travel-sub';
         str.innerHTML='<td>└</td><td>'+escHtml(sub)+'</td>'+svals.map(function(v){return '<td>'+(v?fmt(v):'-')+'</td>';}).join('')+'<td>'+fmt(stotal)+'</td>';
         tbody.appendChild(str);
