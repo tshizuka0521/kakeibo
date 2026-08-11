@@ -147,6 +147,14 @@ select:focus,input[type=text]:focus{outline:none;border-color:var(--accent)}
 .year-point-row td{font-size:12px;color:#7a6000;background:var(--warn-bg)}
 .sheet-id{font-size:11px;background:var(--bg2);padding:8px 12px;border-radius:var(--radius-sm);word-break:break-all;font-family:monospace;color:var(--text2);border:1px solid var(--border);margin-top:8px}
 .info-box{background:var(--warn-bg);border:1px solid var(--warn-border);border-radius:var(--radius-sm);padding:10px 14px;font-size:12px;color:#7a6000;margin-bottom:12px}
+/* 固定ヘッダ */
+.sticky-header-bar{position:fixed;top:0;left:0;right:0;z-index:100;background:var(--bg);border-bottom:2px solid var(--border2);box-shadow:0 2px 8px rgba(0,0,0,0.10);padding:0 16px;display:none}
+.sticky-header-bar.visible{display:block}
+.sticky-header-inner{max-width:1080px;margin:0 auto;overflow-x:auto}
+.sticky-header-bar .ftbl-head,.sticky-header-bar .tbl-head{border-bottom:none;padding:8px 4px;min-width:unset}
+/* 並び替えボタン */
+.sort-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border:1px solid var(--border2);border-radius:var(--radius-sm);background:var(--bg);cursor:pointer;font-size:12px;color:var(--text2);font-family:inherit;margin-left:8px}
+.sort-btn:hover{background:var(--bg3);color:var(--accent)}
 </style>
 </head>
 <body>
@@ -186,12 +194,17 @@ select:focus,input[type=text]:focus{outline:none;border-color:var(--accent)}
         <span class="month-title" id="month-title"></span>
         <button class="btn" onclick="changeMonth(1)">▶</button>
       </div>
+      <!-- 固定ヘッダ（スクロール時に上部固定） -->
+      <div class="sticky-header-bar" id="sticky-header-bar">
+        <div class="sticky-header-inner" id="sticky-header-inner"></div>
+      </div>
+
       <!-- 固定費 -->
-      <div class="card">
+      <div class="card" id="fixed-card">
         <div class="card-title"><span class="icon">📌</span>固定費</div>
         <div class="info-box">カテゴリシートのテンプレートを読み込みます。金額のみ入力してください。</div>
         <div class="tbl-wrap">
-          <div class="ftbl-head"><span>カテゴリ1</span><span>カテゴリ2</span><span>対象者</span><span>支払方法</span><span>金額</span></div>
+          <div class="ftbl-head" id="fixed-tbl-head"><span>カテゴリ1</span><span>カテゴリ2</span><span>対象者</span><span>支払方法</span><span>金額</span></div>
           <div class="entries-list" id="fixed-list"></div>
         </div>
         <div class="save-row">
@@ -200,8 +213,11 @@ select:focus,input[type=text]:focus{outline:none;border-color:var(--accent)}
         </div>
       </div>
       <!-- 変動費 -->
-      <div class="card">
-        <div class="card-title"><span class="icon">📝</span>変動費</div>
+      <div class="card" id="var-card">
+        <div class="card-title">
+          <span class="icon">📝</span>変動費
+          <button class="sort-btn" onclick="sortByDay()" title="日付の昇順に並び替え">↑ 日付順に並び替え</button>
+        </div>
         <div class="point-total-bar">
           <span class="pt-label">今月のポイント合計</span>
           <span class="pt-value" id="point-total">0 pt</span>
@@ -851,6 +867,48 @@ function switchTab(name,el){
   if(name==='settings') updateRatioUI();
 }
 function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+// ---- 日付昇順並び替え ----
+function sortByDay(){
+  entries.sort(function(a,b){
+    var da=parseInt(String(a.day))||0;
+    var db=parseInt(String(b.day))||0;
+    return da-db;
+  });
+  renderEntries();
+}
+
+// ---- 固定ヘッダのスクロール監視 ----
+function updateStickyHeader(){
+  var bar=$('sticky-header-bar');
+  var inner=$('sticky-header-inner');
+  var fixedCard=$('fixed-card');
+  var varCard=$('var-card');
+  if(!fixedCard||!varCard) return;
+
+  var fixedRect=fixedCard.getBoundingClientRect();
+  var varRect=varCard.getBoundingClientRect();
+  var fixedVisible=fixedRect.top<window.innerHeight&&fixedRect.bottom>0;
+  var varVisible=varRect.top<window.innerHeight&&varRect.bottom>0;
+
+  // 固定費が画面内にある場合（固定費優先）
+  if(fixedVisible&&fixedRect.top<0){
+    // 固定費ヘッダを固定（カード内容が上にはみ出しているとき）
+    inner.innerHTML='<div class="ftbl-head" style="grid-template-columns:110px 1fr 90px 150px 120px;gap:8px;padding:8px 4px;min-width:560px"><span style="font-size:11px;font-weight:600;color:var(--text3)">カテゴリ1</span><span style="font-size:11px;font-weight:600;color:var(--text3)">カテゴリ2</span><span style="font-size:11px;font-weight:600;color:var(--text3)">対象者</span><span style="font-size:11px;font-weight:600;color:var(--text3)">支払方法</span><span style="font-size:11px;font-weight:600;color:var(--text3)">金額</span></div>';
+    bar.classList.add('visible');
+  } else if(varVisible&&varRect.top<0){
+    // 変動費ヘッダを固定（変動費カード内容が上にはみ出しているとき）
+    var varHead=$('var-tbl-head');
+    if(varHead){
+      inner.innerHTML='<div style="grid-template-columns:'+varHead.style.gridTemplateColumns+';display:grid;gap:6px;padding:8px 4px;min-width:700px">'+varHead.innerHTML+'</div>';
+    }
+    bar.classList.add('visible');
+  } else {
+    bar.classList.remove('visible');
+  }
+}
+
+window.addEventListener('scroll',updateStickyHeader,{passive:true});
 window.onload=loadGAPI;
 </script>
 </body>
