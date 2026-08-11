@@ -147,11 +147,13 @@ select:focus,input[type=text]:focus{outline:none;border-color:var(--accent)}
 .year-point-row td{font-size:12px;color:#7a6000;background:var(--warn-bg)}
 .sheet-id{font-size:11px;background:var(--bg2);padding:8px 12px;border-radius:var(--radius-sm);word-break:break-all;font-family:monospace;color:var(--text2);border:1px solid var(--border);margin-top:8px}
 .info-box{background:var(--warn-bg);border:1px solid var(--warn-border);border-radius:var(--radius-sm);padding:10px 14px;font-size:12px;color:#7a6000;margin-bottom:12px}
-/* 固定ヘッダ */
+/* 固定ヘッダ（月次用） */
 .sticky-header-bar{position:fixed;top:0;left:0;right:0;z-index:100;background:var(--bg);border-bottom:2px solid var(--border2);box-shadow:0 2px 8px rgba(0,0,0,0.10);padding:0 16px;display:none}
 .sticky-header-bar.visible{display:block}
 .sticky-header-inner{max-width:1080px;margin:0 auto;overflow-x:auto}
 .sticky-header-bar .ftbl-head,.sticky-header-bar .tbl-head{border-bottom:none;padding:8px 4px;min-width:unset}
+/* 年間テーブルのstickyヘッダ */
+.year-thead-sticky th{position:sticky;top:0;background:var(--bg);z-index:10;box-shadow:0 2px 4px rgba(0,0,0,0.06)}
 /* 並び替えボタン */
 .sort-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border:1px solid var(--border2);border-radius:var(--radius-sm);background:var(--bg);cursor:pointer;font-size:12px;color:var(--text2);font-family:inherit;margin-left:8px}
 .sort-btn:hover{background:var(--bg3);color:var(--accent)}
@@ -272,9 +274,9 @@ select:focus,input[type=text]:focus{outline:none;border-color:var(--accent)}
           <button class="sub-tab" onclick="switchYearTab('shizuka',this)">しずか個人</button>
           <button class="sub-tab" onclick="switchYearTab('total',this)">森家合計</button>
         </div>
-        <div class="year-wrap">
+        <div class="year-wrap" id="year-wrap">
           <table class="year-table">
-            <thead id="year-thead"></thead>
+            <thead id="year-thead" class="year-thead-sticky"></thead>
             <tbody id="year-tbody"></tbody>
             <tfoot id="year-tfoot"></tfoot>
           </table>
@@ -879,32 +881,78 @@ function sortByDay(){
 }
 
 // ---- 固定ヘッダのスクロール監視 ----
+var yearStickyBar=null; // 年間用固定バー
+
+function getOrCreateYearStickyBar(){
+  if(yearStickyBar) return yearStickyBar;
+  yearStickyBar=document.createElement('div');
+  yearStickyBar.className='sticky-header-bar';
+  yearStickyBar.id='year-sticky-bar';
+  var inner=document.createElement('div');
+  inner.className='sticky-header-inner';
+  inner.id='year-sticky-inner';
+  yearStickyBar.appendChild(inner);
+  document.body.appendChild(yearStickyBar);
+  return yearStickyBar;
+}
+
 function updateStickyHeader(){
+  // ---- 月次タブ ----
   var bar=$('sticky-header-bar');
   var inner=$('sticky-header-inner');
   var fixedCard=$('fixed-card');
   var varCard=$('var-card');
-  if(!fixedCard||!varCard) return;
+  var monthlyVisible=$('tab-monthly')&&$('tab-monthly').style.display!=='none';
 
-  var fixedRect=fixedCard.getBoundingClientRect();
-  var varRect=varCard.getBoundingClientRect();
-  var fixedVisible=fixedRect.top<window.innerHeight&&fixedRect.bottom>0;
-  var varVisible=varRect.top<window.innerHeight&&varRect.bottom>0;
+  if(monthlyVisible&&fixedCard&&varCard){
+    var fixedRect=fixedCard.getBoundingClientRect();
+    var varRect=varCard.getBoundingClientRect();
+    var fixedScrolled=fixedRect.top<0&&fixedRect.bottom>0;
+    var varScrolled=varRect.top<0&&varRect.bottom>0;
 
-  // 固定費が画面内にある場合（固定費優先）
-  if(fixedVisible&&fixedRect.top<0){
-    // 固定費ヘッダを固定（カード内容が上にはみ出しているとき）
-    inner.innerHTML='<div class="ftbl-head" style="grid-template-columns:110px 1fr 90px 150px 120px;gap:8px;padding:8px 4px;min-width:560px"><span style="font-size:11px;font-weight:600;color:var(--text3)">カテゴリ1</span><span style="font-size:11px;font-weight:600;color:var(--text3)">カテゴリ2</span><span style="font-size:11px;font-weight:600;color:var(--text3)">対象者</span><span style="font-size:11px;font-weight:600;color:var(--text3)">支払方法</span><span style="font-size:11px;font-weight:600;color:var(--text3)">金額</span></div>';
-    bar.classList.add('visible');
-  } else if(varVisible&&varRect.top<0){
-    // 変動費ヘッダを固定（変動費カード内容が上にはみ出しているとき）
-    var varHead=$('var-tbl-head');
-    if(varHead){
-      inner.innerHTML='<div style="grid-template-columns:'+varHead.style.gridTemplateColumns+';display:grid;gap:6px;padding:8px 4px;min-width:700px">'+varHead.innerHTML+'</div>';
+    if(fixedScrolled){
+      inner.innerHTML='<div class="ftbl-head" style="grid-template-columns:110px 1fr 90px 150px 120px;gap:8px;padding:8px 4px;min-width:560px"><span style="font-size:11px;font-weight:600;color:var(--text3)">カテゴリ1</span><span style="font-size:11px;font-weight:600;color:var(--text3)">カテゴリ2</span><span style="font-size:11px;font-weight:600;color:var(--text3)">対象者</span><span style="font-size:11px;font-weight:600;color:var(--text3)">支払方法</span><span style="font-size:11px;font-weight:600;color:var(--text3)">金額</span></div>';
+      bar.classList.add('visible');
+    } else if(varScrolled){
+      var varHead=$('var-tbl-head');
+      if(varHead){
+        inner.innerHTML='<div style="grid-template-columns:'+varHead.style.gridTemplateColumns+';display:grid;gap:6px;padding:8px 4px;min-width:700px">'+varHead.innerHTML+'</div>';
+      }
+      bar.classList.add('visible');
+    } else {
+      bar.classList.remove('visible');
     }
-    bar.classList.add('visible');
   } else {
     bar.classList.remove('visible');
+  }
+
+  // ---- 年間タブ ----
+  var yearlyVisible=$('tab-yearly')&&$('tab-yearly').style.display!=='none';
+  var yBar=getOrCreateYearStickyBar();
+  var yInner=$('year-sticky-inner');
+
+  if(yearlyVisible){
+    var yearThead=$('year-thead');
+    var yearCard=$('tab-yearly').querySelector('.card');
+    if(yearThead&&yearCard){
+      var theadRect=yearThead.getBoundingClientRect();
+      var cardRect=yearCard.getBoundingClientRect();
+      // theadが画面上端より上に行き、かつカードがまだ画面内にある場合
+      if(theadRect.bottom<0&&cardRect.bottom>40){
+        // theadの内容をコピーしてstickyバーに表示
+        yInner.innerHTML='<div style="overflow-x:auto;max-width:100%"><table style="border-collapse:collapse;font-size:12px;min-width:960px;width:100%"><thead>'+yearThead.innerHTML+'</thead></table></div>';
+        // theadのth要素のスタイルを上書き（stickyを解除してバー内では通常表示）
+        yBar.querySelectorAll('th').forEach(function(th){th.style.position='static';th.style.background='var(--bg)';th.style.boxShadow='none';th.style.padding='8px';th.style.fontSize='11px';th.style.fontWeight='600';th.style.color='var(--text3)';th.style.textAlign='right';th.style.whiteSpace='nowrap';});
+        var ths=yBar.querySelectorAll('th');
+        if(ths[0]){ths[0].style.textAlign='left';}
+        if(ths[1]){ths[1].style.textAlign='left';}
+        yBar.classList.add('visible');
+      } else {
+        yBar.classList.remove('visible');
+      }
+    }
+  } else {
+    yBar.classList.remove('visible');
   }
 }
 
