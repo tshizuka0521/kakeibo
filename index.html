@@ -392,15 +392,26 @@ async function onSignedIn(){
 // ---- カテゴリシート（B4:I）----
 async function loadCategorySheet(){
   try{
-    var r=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:SHEET_ID,range:'カテゴリ!B4:I200'});
+    // B4:J200 → B=0,C=1,D=2,E=3,F=4(固定額),G=5(空),H=6(変動費),I=7(空),J=8(旅行内訳)
+    var r=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:SHEET_ID,range:'カテゴリ!B4:J200'});
     var rows=r.result.values||[];
     fixedTemplates=[];varCategories=[];travelSubs=[];
     rows.forEach(function(row){
-      if(row[0]||row[1]) fixedTemplates.push({cat1:row[0]||'',cat2:row[1]||'',target:row[2]||'ふたり',payment:row[3]||'Amex'});
-      if(row[5]) varCategories.push(row[5]);
-      if(row[7]) travelSubs.push(row[7]);
+      if(row[0]||row[1]){
+        fixedTemplates.push({
+          cat1:row[0]||'',cat2:row[1]||'',
+          target:row[2]||'ふたり',payment:row[3]||'Amex',
+          defaultAmount:parseFloat(String(row[4]||'').replace(/,/g,''))||0
+        });
+      }
+      if(row[6]) varCategories.push(row[6]); // H列
+      if(row[8]) travelSubs.push(row[8]);    // J列
     });
-  }catch(e){fixedTemplates=[];varCategories=['食費','日用品','医療費','交通費','外食','娯楽','衣服','水道光熱費','通信費','旅行費','その他'];travelSubs=[];}
+  }catch(e){
+    fixedTemplates=[];
+    varCategories=['食費','日用品','医療費','交通費','外食','娯楽','衣服','水道光熱費','通信費','旅行費','その他'];
+    travelSubs=[];
+  }
 }
 
 // ---- 負担割合 ----
@@ -438,14 +449,30 @@ async function loadMonthData(){
     });
   }catch(e){entries=[];}
   if(!entries.length) entries=[blankEntry()];
+  // 26年9月以降は未入力行にF列のデフォルト金額を自動セット（入力済みは上書きしない）
+  var autoFill=(currentYear>2026)||(currentYear===2026&&currentMonth>=9);
   try{
     var fr=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:SHEET_ID,range:fixedSheetName()+'!A2:E500'});
     var frows=fr.result.values||[];
     fixedEntries=fixedTemplates.map(function(tpl,i){
       var s=frows[i];
-      return {cat1:tpl.cat1,cat2:tpl.cat2,target:s?(s[2]||tpl.target):tpl.target,payment:s?(s[3]||tpl.payment):tpl.payment,amount:s?(s[4]||''):''};
+      var savedAmount=s?(s[4]||''):'';
+      var hasValue=parseAmount(savedAmount)>0;
+      // 未入力かつ自動反映期間 → F列デフォルト金額をセット
+      var amount=hasValue?savedAmount:(autoFill&&tpl.defaultAmount?tpl.defaultAmount:'');
+      return {
+        cat1:tpl.cat1,cat2:tpl.cat2,
+        target:s?(s[2]||tpl.target):tpl.target,
+        payment:s?(s[3]||tpl.payment):tpl.payment,
+        amount:amount
+      };
     });
-  }catch(e){fixedEntries=fixedTemplates.map(function(tpl){return {cat1:tpl.cat1,cat2:tpl.cat2,target:tpl.target,payment:tpl.payment,amount:''};});}
+  }catch(e){
+    fixedEntries=fixedTemplates.map(function(tpl){
+      var amount=autoFill&&tpl.defaultAmount?tpl.defaultAmount:'';
+      return {cat1:tpl.cat1,cat2:tpl.cat2,target:tpl.target,payment:tpl.payment,amount:amount};
+    });
+  }
   renderVarHeader();renderEntries();renderFixed();renderAgg();renderSettlement();updateRatioUI();
 }
 function varSheetName(){return currentYear+'年'+currentMonth+'月_変動';}
