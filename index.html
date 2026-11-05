@@ -757,7 +757,15 @@ async function loadYearData(){
   $('year-tbody').innerHTML='<tr><td colspan="15" style="text-align:center;color:var(--text3);padding:20px">読み込み中...</td></tr>';
   yearCollapsed={};
   // yearDataCache: {fixedTotals:{cat1+cat2:{cat1,cat2,vals:{both:[12],satoshi:[12],shizuka:[12]}}}, varTotals:{cat:{...}}, travelSubTotals:{sub:{...}}, points:[12]}
-  var cache={fixedTotals:{},varTotals:{},travelSubTotals:{},points:Array(12).fill(0),amex:Array(12).fill(0)};
+  function newSplit(){return {both:Array(12).fill(0),satoshi:Array(12).fill(0),shizuka:Array(12).fill(0)};}
+  var cache={fixedTotals:{},varTotals:{},travelSubTotals:{},points:newSplit(),amex:newSplit()};
+  // 対象者別の配列に加算
+  function addSplit(split,m,v,target){
+    if(!v) return;
+    if(target==='ふたり') split.both[m-1]+=v;
+    else if(target==='さとし') split.satoshi[m-1]+=v;
+    else if(target==='しずか') split.shizuka[m-1]+=v;
+  }
   function addFixed(c1,c2,m,a,target){
     var k=c1+'__'+c2;
     if(!cache.fixedTotals[k]) cache.fixedTotals[k]={cat1:c1,cat2:c2,both:Array(12).fill(0),satoshi:Array(12).fill(0),shizuka:Array(12).fill(0)};
@@ -786,10 +794,10 @@ async function loadYearData(){
       (rv.result.values||[]).forEach(function(row){
         var a=parseFloat(row[3])||0,cat=row[1]||'',target=row[4]||'ふたり',pt=parseInt(row[6])||0,sub=row[8]||'';
         if(a) addVar(cat,m,a,target);
-        cache.points[m-1]+=pt;
+        addSplit(cache.points,m,pt,target);
         if(a&&cat===TRAVEL_CAT&&sub) addTravelSub(sub,m,a,target);
-        // Amex支払額（金額＋立替代）
-        if(row[5]==='Amex') cache.amex[m-1]+=a+(parseFloat(row[7])||0);
+        // Amex支払額（金額＋立替代）を対象者別に加算
+        if(row[5]==='Amex') addSplit(cache.amex,m,a+(parseFloat(row[7])||0),target);
       });
     }catch(e){}
     try{
@@ -798,7 +806,7 @@ async function loadYearData(){
         var a=parseFloat(row[4])||0;
         if(a) addFixed(row[0]||'固定費',row[1]||'',m,a,row[2]||'ふたり');
         // Amex支払額（固定費）
-        if(a&&row[3]==='Amex') cache.amex[m-1]+=a;
+        if(a&&row[3]==='Amex') addSplit(cache.amex,m,a,row[2]||'ふたり');
       });
     }catch(e){}
   }
@@ -877,14 +885,16 @@ function renderYearTable(cache){
 
   // ポイント行（全タブ共通）
   var ptRow=document.createElement('tr');ptRow.className='year-point-row';
-  ptRow.innerHTML='<td>ポイント</td><td></td>'+cache.points.map(function(v){return '<td>'+(v?v.toLocaleString('ja-JP')+' pt':'-')+'</td>';}).join('')+
-    '<td>'+cache.points.reduce(function(a,b){return a+b;},0).toLocaleString('ja-JP')+' pt</td>';
+  var ptVals=getVals(cache.points,col);
+  ptRow.innerHTML='<td>ポイント</td><td></td>'+ptVals.map(function(v){return '<td>'+(v?v.toLocaleString('ja-JP')+' pt':'-')+'</td>';}).join('')+
+    '<td>'+ptVals.reduce(function(a,b){return a+b;},0).toLocaleString('ja-JP')+' pt</td>';
   tbody.appendChild(ptRow);
 
-  // Amex支払額行（全タブ共通）
+  // Amex支払額行（選択中のタブの対象者分のみ）
   var amexRow=document.createElement('tr');amexRow.className='year-amex-row';
-  amexRow.innerHTML='<td>Amex支払額</td><td></td>'+cache.amex.map(function(v){return '<td>'+(v?fmt(v):'-')+'</td>';}).join('')+
-    '<td>'+fmt(cache.amex.reduce(function(a,b){return a+b;},0))+'</td>';
+  var amexVals=getVals(cache.amex,col);
+  amexRow.innerHTML='<td>Amex支払額</td><td></td>'+amexVals.map(function(v){return '<td>'+(v?fmt(v):'-')+'</td>';}).join('')+
+    '<td>'+fmt(amexVals.reduce(function(a,b){return a+b;},0))+'</td>';
   tbody.appendChild(amexRow);
 
   var grandTotal=totRow.reduce(function(a,b){return a+b;},0);
