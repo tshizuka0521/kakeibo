@@ -268,7 +268,7 @@ select:focus,input[type=text]:focus{outline:none;border-color:var(--accent)}
     <!-- 年間 -->
     <div id="tab-yearly" style="display:none">
       <div class="card">
-        <div class="card-title"><span class="icon">📅</span>年間集計 — <span id="year-label"></span></div>
+        <div class="card-title"><span class="icon">📅</span>年間集計 — <button class="btn btn-ghost btn-sm" onclick="changeViewYear(-1)" title="前の年">◀</button> <span id="year-label" style="margin:0 6px"></span> <button class="btn btn-ghost btn-sm" onclick="changeViewYear(1)" title="次の年">▶</button></div>
         <div class="sub-tabs">
           <button class="sub-tab active" onclick="switchYearTab('both',this)">ふたり</button>
           <button class="sub-tab" onclick="switchYearTab('satoshi',this)">さとし個人</button>
@@ -329,6 +329,7 @@ var entries=[],fixedEntries=[];
 var travelColVisible=false;
 var aggCollapsed={};
 var yearCollapsed={};
+var viewYear=new Date().getFullYear(); // 年間集計で表示する年（月次とは独立）
 var currentYearTab='both'; // 'both'|'satoshi'|'shizuka'
 var yearDataCache=null;
 
@@ -752,8 +753,9 @@ function switchYearTab(tab,el){
   if(yearDataCache) renderYearTable(yearDataCache);
 }
 
+function changeViewYear(d){viewYear+=d;yearDataCache=null;loadYearData();}
 async function loadYearData(){
-  $('year-label').textContent=currentYear+'年';
+  $('year-label').textContent=viewYear+'年';
   $('year-tbody').innerHTML='<tr><td colspan="15" style="text-align:center;color:var(--text3);padding:20px">読み込み中...</td></tr>';
   yearCollapsed={};
   // yearDataCache: {fixedTotals:{cat1+cat2:{cat1,cat2,vals:{both:[12],satoshi:[12],shizuka:[12]}}}, varTotals:{cat:{...}}, travelSubTotals:{sub:{...}}, points:[12]}
@@ -790,7 +792,7 @@ async function loadYearData(){
   }
   for(var m=1;m<=12;m++){
     try{
-      var rv=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:SHEET_ID,range:currentYear+'年'+m+'月_変動!A2:I500'});
+      var rv=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:SHEET_ID,range:viewYear+'年'+m+'月_変動!A2:I500'});
       (rv.result.values||[]).forEach(function(row){
         var a=parseAmount(row[3]),cat=row[1]||'',target=row[4]||'ふたり',pt=Math.round(parseAmount(row[6])),sub=row[8]||'';
         if(a) addVar(cat,m,a,target);
@@ -801,7 +803,7 @@ async function loadYearData(){
       });
     }catch(e){}
     try{
-      var rf=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:SHEET_ID,range:currentYear+'年'+m+'月_固定!A2:E200'});
+      var rf=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:SHEET_ID,range:viewYear+'年'+m+'月_固定!A2:E200'});
       (rf.result.values||[]).forEach(function(row){
         var a=parseAmount(row[4]);
         if(a) addFixed(row[0]||'固定費',row[1]||'',m,a,row[2]||'ふたり');
