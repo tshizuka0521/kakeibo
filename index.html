@@ -372,16 +372,49 @@ function loadGSI(){
   var s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';
   s.onload=function(){
     gsiReady=true;
-    tokenClient=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPES,callback:function(resp){if(resp.error){alert('認証エラー: '+resp.error);return;}accessToken=resp.access_token;onSignedIn();}});
+    tokenClient=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPES,callback:function(resp){if(resp.error){if(silentAuth){silentAuth=false;showSignedOut();return;}alert('認証エラー: '+resp.error);return;}silentAuth=false;accessToken=resp.access_token;saveToken(resp.access_token,resp.expires_in);onSignedIn();},error_callback:function(){if(silentAuth){silentAuth=false;showSignedOut();}}});
+    restoreSession();
     $('loading-note').textContent='サインインしてデータを共有できます';
   };
   s.onerror=function(){$('loading-note').textContent='読み込みエラー。ページを再読み込みしてください。';};
   document.head.appendChild(s);
 }
+// ---- ログイン状態の保持（リロードしてもサインアウトしない）----
+var silentAuth=false,refreshTimer=null,TOKEN_KEY='kakeibo_token';
+function saveToken(tok,expiresIn){
+  var exp=Date.now()+((parseInt(expiresIn)||3600)-60)*1000;
+  try{localStorage.setItem(TOKEN_KEY,JSON.stringify({t:tok,exp:exp}));}catch(e){}
+  scheduleRefresh(exp);
+}
+function scheduleRefresh(exp){
+  if(refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer=setTimeout(function(){trySilentSignIn();},Math.max(5000,exp-Date.now()));
+}
+function showSignedOut(){
+  accessToken=null;
+  $('signin-view').style.display='';$('main-view').style.display='none';
+  $('auth-btn').textContent='Googleでサインイン';$('user-badge').style.display='none';
+}
+function trySilentSignIn(){
+  if(!tokenClient) return;
+  silentAuth=true;
+  try{tokenClient.requestAccessToken({prompt:''});}catch(e){silentAuth=false;showSignedOut();}
+}
+function restoreSession(){
+  var d=null;
+  try{d=JSON.parse(localStorage.getItem(TOKEN_KEY)||'null');}catch(e){}
+  if(!d||!d.t) return;
+  if(d.exp>Date.now()){
+    accessToken=d.t;gapi.client.setToken({access_token:d.t});
+    scheduleRefresh(d.exp);onSignedIn();
+  } else {
+    trySilentSignIn(); // 期限切れ：確認画面なしでの再取得を試す（できなければサインイン画面）
+  }
+}
 function handleAuth(){
-  if(accessToken){accessToken=null;$('signin-view').style.display='';$('main-view').style.display='none';$('auth-btn').textContent='Googleでサインイン';$('user-badge').style.display='none';return;}
+  if(accessToken){try{localStorage.removeItem(TOKEN_KEY);}catch(e){}if(refreshTimer)clearTimeout(refreshTimer);if(window.google&&google.accounts&&google.accounts.oauth2)google.accounts.oauth2.revoke(accessToken,function(){});showSignedOut();return;}
   if(!gapiReady||!gsiReady||!tokenClient){alert('まだ読み込み中です。数秒後にお試しください。');return;}
-  tokenClient.requestAccessToken({prompt:'consent'});
+  silentAuth=false;tokenClient.requestAccessToken({prompt:''});
 }
 async function onSignedIn(){
   $('signin-view').style.display='none';$('main-view').style.display='';
