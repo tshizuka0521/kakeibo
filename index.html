@@ -525,7 +525,7 @@ async function saveData(){
     await ensureSheet(varSheetName());
     var header=[['日','カテゴリ','内訳','金額','対象者','支払方法','ポイント','立替代','旅行内訳']];
     var rows=entries.filter(function(e){return e.detail||e.amount||e.day;}).map(function(e){
-      return [e.day,e.cat,e.detail,parseAmount(e.amount),e.target,e.payment,parseInt(e.point)||0,parseAmount(e.advance),e.travelSub||''];
+      return [e.day,e.cat,e.detail,parseAmount(e.amount),e.target,e.payment,Math.round(parseAmount(e.point)),parseAmount(e.advance),e.travelSub||''];
     });
     await gapi.client.sheets.spreadsheets.values.clear({spreadsheetId:SHEET_ID,range:varSheetName()+'!A1:I500'});
     await gapi.client.sheets.spreadsheets.values.update({spreadsheetId:SHEET_ID,range:varSheetName()+'!A1:I'+(rows.length+1),valueInputOption:'RAW',resource:{values:header.concat(rows)}});
@@ -792,18 +792,18 @@ async function loadYearData(){
     try{
       var rv=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:SHEET_ID,range:currentYear+'年'+m+'月_変動!A2:I500'});
       (rv.result.values||[]).forEach(function(row){
-        var a=parseFloat(row[3])||0,cat=row[1]||'',target=row[4]||'ふたり',pt=parseInt(row[6])||0,sub=row[8]||'';
+        var a=parseAmount(row[3]),cat=row[1]||'',target=row[4]||'ふたり',pt=Math.round(parseAmount(row[6])),sub=row[8]||'';
         if(a) addVar(cat,m,a,target);
         addSplit(cache.points,m,pt,target);
         if(a&&cat===TRAVEL_CAT&&sub) addTravelSub(sub,m,a,target);
         // Amex支払額（金額＋立替代）を対象者別に加算
-        if(row[5]==='Amex') addSplit(cache.amex,m,a+(parseFloat(row[7])||0),target);
+        if(row[5]==='Amex') addSplit(cache.amex,m,a+parseAmount(row[7]),target);
       });
     }catch(e){}
     try{
       var rf=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:SHEET_ID,range:currentYear+'年'+m+'月_固定!A2:E200'});
       (rf.result.values||[]).forEach(function(row){
-        var a=parseFloat(row[4])||0;
+        var a=parseAmount(row[4]);
         if(a) addFixed(row[0]||'固定費',row[1]||'',m,a,row[2]||'ふたり');
         // Amex支払額（固定費）
         if(a&&row[3]==='Amex') addSplit(cache.amex,m,a,row[2]||'ふたり');
