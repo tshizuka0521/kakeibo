@@ -59,9 +59,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Noto Sans JP'
 .entry-row{padding:4px;border-radius:var(--radius-sm)}
 .entry-row:hover{background:var(--bg2)}
 /* 固定費テーブル */
-.ftbl-head{display:grid;grid-template-columns:110px 1fr 90px 150px 120px;gap:8px;padding:0 4px 8px;border-bottom:1px solid var(--border);min-width:560px}
+.ftbl-head{display:grid;grid-template-columns:110px 1fr 90px 150px 120px 130px;gap:8px;padding:0 4px 8px;border-bottom:1px solid var(--border);min-width:700px;align-items:center}
 .ftbl-head span{font-size:11px;font-weight:600;color:var(--text3)}
-.fentry-row{display:grid;grid-template-columns:110px 1fr 90px 150px 120px;gap:8px;align-items:center;padding:5px 4px;border-radius:var(--radius-sm);min-width:560px}
+.fentry-row{display:grid;grid-template-columns:110px 1fr 90px 150px 120px 130px;gap:8px;align-items:center;padding:5px 4px;border-radius:var(--radius-sm);min-width:700px}
 .fentry-row:hover{background:var(--bg2)}
 select,input[type=text]{height:34px;border:1px solid var(--border);border-radius:var(--radius-sm);padding:0 8px;font-size:13px;background:var(--bg);color:var(--text);font-family:inherit;width:100%}
 select:focus,input[type=text]:focus{outline:none;border-color:var(--accent)}
@@ -158,6 +158,7 @@ select:focus,input[type=text]:focus{outline:none;border-color:var(--accent)}
 /* 並び替えボタン */
 .sort-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border:1px solid var(--border2);border-radius:var(--radius-sm);background:var(--bg);cursor:pointer;font-size:12px;color:var(--text2);font-family:inherit;margin-left:8px}
 .sort-btn:hover{background:var(--bg3);color:var(--accent)}
+.check-ok{background:#e6f4ea !important;color:#1e7e34;font-weight:600}
 </style>
 </head>
 <body>
@@ -327,6 +328,8 @@ var fixedTemplates=[],varCategories=[],travelSubs=[];
 var ratioChanges=[];
 var entries=[],fixedEntries=[];
 var travelColVisible=false;
+var checkColVisible=false,fixedCheckVisible=false; // チェック欄の表示（折りたたみ可）
+function normCheck(v){return String(v||'').trim().toLowerCase()==='ok'?'OK':'';}
 var aggCollapsed={};
 var yearCollapsed={};
 var viewYear=new Date().getFullYear(); // 年間集計で表示する年（月次とは独立）
@@ -346,19 +349,34 @@ function currentRatio(){return getRatio(currentYear,currentMonth);}
 // ---- 変動費カラム定義 ----
 // 日/カテゴリ/内訳/金額/対象者/支払方法/ポイント/立替代/[旅行内訳]/削除
 function getVarCols(){
-  return travelColVisible
-    ? '40px 120px 1fr 95px 82px 125px 72px 72px 105px 32px'
-    : '40px 120px 1fr 95px 82px 125px 72px 72px 32px';
+  return '40px 120px 1fr 95px 82px 125px 72px 72px '+(travelColVisible?'105px':'78px')+' '+(checkColVisible?'130px':'78px')+' 32px';
 }
 function renderVarHeader(){
   var head=$('var-tbl-head');
   head.style.gridTemplateColumns=getVarCols();
   var th=function(t,right){return '<span style="font-size:11px;font-weight:600;color:var(--text3)'+(right?';text-align:right':'')+'">'+(t)+'</span>';};
   var tBtn='<button class="travel-toggle-btn" onclick="toggleTravelCol()">'+(travelColVisible?'▶ 閉じる':'◀ 旅行内訳')+'</button>';
+  var cBtn='<button class="travel-toggle-btn" onclick="toggleCheckCol()">'+(checkColVisible?'▶ 閉じる':'◀ チェック')+'</button>';
   head.innerHTML=
     th('日')+th('カテゴリ')+th('内訳')+th('金額',true)+th('対象者')+th('支払方法')+th('ポイント',true)+th('立替代',true)+
-    (travelColVisible?'<div style="display:flex;align-items:center;gap:4px">'+th('旅行内訳')+tBtn+'</div>':tBtn)+
+    (travelColVisible?'<div style="display:flex;align-items:center;gap:4px">'+th('旅行内訳')+tBtn+'</div>':'<div>'+tBtn+'</div>')+
+    (checkColVisible?'<div style="display:flex;align-items:center;gap:4px">'+th('チェック').replace('<span ','<span ').replace('font-weight:600','font-weight:600;white-space:nowrap')+cBtn+'</div>':'<div>'+cBtn+'</div>')+
     '<span></span>';
+}
+function toggleCheckCol(){checkColVisible=!checkColVisible;renderVarHeader();renderEntries();}
+// 固定費ヘッダ
+function getFixedCols(){return '110px 1fr 90px 150px 120px '+(fixedCheckVisible?'130px':'78px');}
+function renderFixedHeader(){
+  var h=$('fixed-tbl-head');var g=getFixedCols();
+  h.style.gridTemplateColumns=g;
+  var cBtn='<button class="travel-toggle-btn" onclick="toggleFixedCheck()">'+(fixedCheckVisible?'▶ 閉じる':'◀ チェック')+'</button>';
+  h.innerHTML='<span>カテゴリ1</span><span>カテゴリ2</span><span>対象者</span><span>支払方法</span><span style="text-align:right">金額</span>'+
+    (fixedCheckVisible?'<div style="display:flex;align-items:center;gap:4px"><span style="white-space:nowrap">チェック</span>'+cBtn+'</div>':'<div>'+cBtn+'</div>');
+}
+function toggleFixedCheck(){fixedCheckVisible=!fixedCheckVisible;renderFixedHeader();renderFixed();}
+function checkSelect(arr,i){
+  return '<select class="'+(arr[i].check==='OK'?'check-ok':'')+'" onchange="'+(arr===entries?'entries':'fixedEntries')+'['+i+'].check=this.value;this.className=this.value===\'OK\'?\'check-ok\':\'\'">'+
+    '<option value=""></option><option value="OK"'+(arr[i].check==='OK'?' selected':'')+'>OK</option></select>';
 }
 function toggleTravelCol(){travelColVisible=!travelColVisible;renderVarHeader();renderEntries();}
 
@@ -478,16 +496,16 @@ function updateRatioUI(){var r=currentRatio();$('r-satoshi').value=r;$('r-shizuk
 // ---- 月次データ ----
 async function loadMonthData(){
   try{
-    var r=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:SHEET_ID,range:varSheetName()+'!A2:I500'});
+    var r=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:SHEET_ID,range:varSheetName()+'!A2:J500'});
     entries=(r.result.values||[]).map(function(r){
-      return {day:r[0]||'',cat:r[1]||'',detail:r[2]||'',amount:r[3]||'',target:r[4]||TARGETS[0],payment:r[5]||PAY_VAR[0],point:r[6]||'',advance:r[7]||'',travelSub:r[8]||''};
+      return {day:r[0]||'',cat:r[1]||'',detail:r[2]||'',amount:r[3]||'',target:r[4]||TARGETS[0],payment:r[5]||PAY_VAR[0],point:r[6]||'',advance:r[7]||'',travelSub:r[8]||'',check:normCheck(r[9])};
     });
   }catch(e){entries=[];}
   if(!entries.length) entries=[blankEntry()];
   // 26年9月以降は未入力行にF列のデフォルト金額を自動セット（入力済みは上書きしない）
   var autoFill=(currentYear>2026)||(currentYear===2026&&currentMonth>=9);
   try{
-    var fr=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:SHEET_ID,range:fixedSheetName()+'!A2:E500'});
+    var fr=await gapi.client.sheets.spreadsheets.values.get({spreadsheetId:SHEET_ID,range:fixedSheetName()+'!A2:F500'});
     var frows=fr.result.values||[];
     fixedEntries=fixedTemplates.map(function(tpl,i){
       var s=frows[i];
@@ -499,20 +517,21 @@ async function loadMonthData(){
         cat1:tpl.cat1,cat2:tpl.cat2,
         target:s?(s[2]||tpl.target):tpl.target,
         payment:s?(s[3]||tpl.payment):tpl.payment,
-        amount:amount
+        amount:amount,
+        check:s?normCheck(s[5]):''
       };
     });
   }catch(e){
     fixedEntries=fixedTemplates.map(function(tpl){
       var amount=autoFill&&tpl.defaultAmount?tpl.defaultAmount:'';
-      return {cat1:tpl.cat1,cat2:tpl.cat2,target:tpl.target,payment:tpl.payment,amount:amount};
+      return {cat1:tpl.cat1,cat2:tpl.cat2,target:tpl.target,payment:tpl.payment,amount:amount,check:''};
     });
   }
-  renderVarHeader();renderEntries();renderFixed();renderAgg();renderSettlement();updateRatioUI();
+  renderVarHeader();renderFixedHeader();renderEntries();renderFixed();renderAgg();renderSettlement();updateRatioUI();
 }
 function varSheetName(){return currentYear+'年'+currentMonth+'月_変動';}
 function fixedSheetName(){return currentYear+'年'+currentMonth+'月_固定';}
-function blankEntry(){return {day:'',cat:varCategories[0]||'',detail:'',amount:'',target:TARGETS[0],payment:PAY_VAR[0],point:'',advance:'',travelSub:''};}
+function blankEntry(){return {day:'',cat:varCategories[0]||'',detail:'',amount:'',target:TARGETS[0],payment:PAY_VAR[0],point:'',advance:'',travelSub:'',check:''};}
 function fmtInput(val){var n=parseFloat(String(val).replace(/,/g,''));return (isNaN(n)||n===0)?'':Math.round(n).toLocaleString('ja-JP');}
 function parseAmount(val){return parseFloat(String(val).replace(/,/g,''))||0;}
 
@@ -544,7 +563,8 @@ function renderEntries(){
       '<select onchange="entries['+i+'].payment=this.value;renderSettlement()">'+payOpts+'</select>'+
       '<input class="num-input" type="text" value="'+escHtml(e.point)+'" placeholder="0" oninput="entries['+i+'].point=this.value" onblur="updatePointTotal()">'+
       '<input class="num-input" type="text" value="'+fmtInput(e.advance)+'" placeholder="0" oninput="entries['+i+'].advance=this.value" onblur="entries['+i+'].advance=this.value;this.value=fmtInput(this.value);renderSettlement()">'+
-      (travelColVisible?travelCell:'')+
+      (travelColVisible?travelCell:'<div></div>')+
+      (checkColVisible?checkSelect(entries,i):'<div></div>')+
       '<button class="btn btn-ghost btn-sm" onclick="deleteEntry('+i+')" title="削除">✕</button>';
     list.appendChild(row);
   });
@@ -557,12 +577,12 @@ async function saveData(){
   var btn=$('save-btn');btn.disabled=true;
   try{
     await ensureSheet(varSheetName());
-    var header=[['日','カテゴリ','内訳','金額','対象者','支払方法','ポイント','立替代','旅行内訳']];
+    var header=[['日','カテゴリ','内訳','金額','対象者','支払方法','ポイント','立替代','旅行内訳','チェック']];
     var rows=entries.filter(function(e){return e.detail||e.amount||e.day;}).map(function(e){
-      return [e.day,e.cat,e.detail,parseAmount(e.amount),e.target,e.payment,Math.round(parseAmount(e.point)),parseAmount(e.advance),e.travelSub||''];
+      return [e.day,e.cat,e.detail,parseAmount(e.amount),e.target,e.payment,Math.round(parseAmount(e.point)),parseAmount(e.advance),e.travelSub||'',e.check||''];
     });
-    await gapi.client.sheets.spreadsheets.values.clear({spreadsheetId:SHEET_ID,range:varSheetName()+'!A1:I500'});
-    await gapi.client.sheets.spreadsheets.values.update({spreadsheetId:SHEET_ID,range:varSheetName()+'!A1:I'+(rows.length+1),valueInputOption:'RAW',resource:{values:header.concat(rows)}});
+    await gapi.client.sheets.spreadsheets.values.clear({spreadsheetId:SHEET_ID,range:varSheetName()+'!A1:J500'});
+    await gapi.client.sheets.spreadsheets.values.update({spreadsheetId:SHEET_ID,range:varSheetName()+'!A1:J'+(rows.length+1),valueInputOption:'RAW',resource:{values:header.concat(rows)}});
     showStatus('save-status','✓ 保存しました',true);
   }catch(e){showStatus('save-status','保存失敗: '+e.message,false);}
   btn.disabled=false;
@@ -572,7 +592,7 @@ async function saveData(){
 function renderFixed(){
   var list=$('fixed-list');list.innerHTML='';
   fixedEntries.forEach(function(e,i){
-    var row=document.createElement('div');row.className='fentry-row';
+    var row=document.createElement('div');row.className='fentry-row';row.style.gridTemplateColumns=getFixedCols();
     var tgtOpts=TARGETS.map(function(t){return '<option value="'+t+'"'+(e.target===t?' selected':'')+'>'+t+'</option>';}).join('');
     var payOpts=PAY_FIXED.map(function(p){return '<option value="'+p+'"'+(e.payment===p?' selected':'')+'>'+p+'</option>';}).join('');
     row.innerHTML=
@@ -580,7 +600,8 @@ function renderFixed(){
       '<div class="readonly-cell">'+escHtml(e.cat2)+'</div>'+
       '<select onchange="fixedEntries['+i+'].target=this.value;renderAgg();renderSettlement()">'+tgtOpts+'</select>'+
       '<select onchange="fixedEntries['+i+'].payment=this.value;renderAgg();renderSettlement()">'+payOpts+'</select>'+
-      '<input class="num-input" type="text" value="'+fmtInput(e.amount)+'" placeholder="0" oninput="fixedEntries['+i+'].amount=this.value" onblur="fixedEntries['+i+'].amount=this.value;this.value=fmtInput(this.value);renderAgg();renderSettlement()">';
+      '<input class="num-input" type="text" value="'+fmtInput(e.amount)+'" placeholder="0" oninput="fixedEntries['+i+'].amount=this.value" onblur="fixedEntries['+i+'].amount=this.value;this.value=fmtInput(this.value);renderAgg();renderSettlement()">'+
+      (fixedCheckVisible?checkSelect(fixedEntries,i):'<div></div>');
     list.appendChild(row);
   });
 }
@@ -588,10 +609,10 @@ async function saveFixed(){
   var btn=$('save-fixed-btn');btn.disabled=true;
   try{
     await ensureSheet(fixedSheetName());
-    var header=[['カテゴリ1','カテゴリ2','対象者','支払方法','金額']];
-    var rows=fixedEntries.map(function(e){return [e.cat1,e.cat2,e.target,e.payment,parseAmount(e.amount)];});
-    await gapi.client.sheets.spreadsheets.values.clear({spreadsheetId:SHEET_ID,range:fixedSheetName()+'!A1:E200'});
-    await gapi.client.sheets.spreadsheets.values.update({spreadsheetId:SHEET_ID,range:fixedSheetName()+'!A1:E'+(rows.length+1),valueInputOption:'RAW',resource:{values:header.concat(rows)}});
+    var header=[['カテゴリ1','カテゴリ2','対象者','支払方法','金額','チェック']];
+    var rows=fixedEntries.map(function(e){return [e.cat1,e.cat2,e.target,e.payment,parseAmount(e.amount),e.check||''];});
+    await gapi.client.sheets.spreadsheets.values.clear({spreadsheetId:SHEET_ID,range:fixedSheetName()+'!A1:F200'});
+    await gapi.client.sheets.spreadsheets.values.update({spreadsheetId:SHEET_ID,range:fixedSheetName()+'!A1:F'+(rows.length+1),valueInputOption:'RAW',resource:{values:header.concat(rows)}});
     showStatus('save-fixed-status','✓ 保存しました',true);
   }catch(e){showStatus('save-fixed-status','保存失敗: '+e.message,false);}
   btn.disabled=false;
@@ -997,7 +1018,7 @@ function updateStickyHeader(){
     var varScrolled=varRect.top<0&&varRect.bottom>0;
 
     if(fixedScrolled){
-      inner.innerHTML='<div class="ftbl-head" style="grid-template-columns:110px 1fr 90px 150px 120px;gap:8px;padding:8px 4px;min-width:560px"><span style="font-size:11px;font-weight:600;color:var(--text3)">カテゴリ1</span><span style="font-size:11px;font-weight:600;color:var(--text3)">カテゴリ2</span><span style="font-size:11px;font-weight:600;color:var(--text3)">対象者</span><span style="font-size:11px;font-weight:600;color:var(--text3)">支払方法</span><span style="font-size:11px;font-weight:600;color:var(--text3)">金額</span></div>';
+      var fh=$('fixed-tbl-head');inner.innerHTML='<div class="ftbl-head" style="grid-template-columns:'+fh.style.gridTemplateColumns+';gap:8px;padding:8px 4px;min-width:700px">'+fh.innerHTML+'</div>';
       bar.classList.add('visible');
     } else if(varScrolled){
       var varHead=$('var-tbl-head');
